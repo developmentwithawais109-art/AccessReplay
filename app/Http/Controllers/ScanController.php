@@ -18,8 +18,9 @@ class ScanController {
   return response()->json(app(\App\Services\FixAdvisor::class)->advise($issue));
  }
  public function store(Request $request) {
-  $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'required_without:variant|accepted','pages'=>'nullable|integer|min:1|max:5']);
+  $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'nullable|boolean','pages'=>'nullable|integer|min:1|max:5']);
   $variant=$data['variant']??null;
+  if (!$variant && !$request->boolean('authorized')) return response()->json(['error'=>'Confirm authorization before scanning an external website.'],422);
   if (!$variant && !config('scanner.external')) return response()->json(['error'=>'External scans are disabled. Enable SCAN_EXTERNAL only in a trusted local environment or isolated deployment.'],422);
   if (!$variant) {
    $url=parse_url($data['url']);
@@ -35,7 +36,7 @@ class ScanController {
   $p=new Process(['node',base_path('scanner/scan.mjs')],base_path(),[
    'SCAN_EXTERNAL'=>config('scanner.external')?'1':'0',
    'SCAN_PROXY'=>(string)config('scanner.proxy')
-  ],json_encode(['id'=>$id,'url'=>$data['url']??null,'variant'=>$variant,'pages'=>$variant?1:1]),90);
+  ],json_encode(['id'=>$id,'url'=>$data['url']??null,'variant'=>$variant,'pages'=>1]),90);
   try {
    $p->mustRun();
    $result=json_decode($p->getOutput(),true,512,JSON_THROW_ON_ERROR);
