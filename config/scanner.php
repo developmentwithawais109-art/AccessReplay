@@ -1,2 +1,2 @@
 <?php
-return ['external'=>env('SCAN_EXTERNAL',false),'proxy'=>env('SCAN_PROXY',''),'ai'=>env('ACCESSREPLAY_AI',false),'model'=>env('OLLAMA_MODEL','llama3.2:1b')];
+return ['external'=>env('SCAN_EXTERNAL',false),'proxy'=>env('SCAN_PROXY',''),'ai'=>env('ACCESSREPLAY_AI',false),'provider'=>env('AI_PROVIDER','ollama'),'groq_key'=>env('GROQ_API_KEY'),'groq_model'=>env('GROQ_MODEL','llama-3.1-8b-instant'),'model'=>env('OLLAMA_MODEL','llama3.2:1b')];
