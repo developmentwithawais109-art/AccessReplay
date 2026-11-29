@@ -1,0 +1,58 @@
+import { chromium } from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
+import { fixture } from './fixtures.mjs';
+import { suggestion,groups } from './fixes.mjs';
+let input='';for await(const chunk of process.stdin)input+=chunk;
+const cfg=JSON.parse(input);
+const local=['broken','fixed'].includes(cfg.variant);
+if(!local && (process.env.SCAN_EXTERNAL!=='1'||!process.env.SCAN_PROXY))throw Error('External scanner requires isolated egress proxy');
+let origin=null;
+if(!local){const u=new URL(cfg.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port&&!['80','443'].includes(u.port))throw Error('Invalid target');origin=u.origin;}
+const browser=await chromium.launch({headless:true,...(!local?{proxy:{server:process.env.SCAN_PROXY},args:['--proxy-bypass-list=<-loopback>','--disable-quic']}: {})});
+const image=b=>'data:image/png;base64,'+b.toString('base64');
+const result={id:cfg.id,target:local?'Local admissions fixture':cfg.url,variant:local?cfg.variant:null,time:new Date().toISOString(),source:'live',pages:[],issues:[],incomplete:[],errors:[]};
+try{
+ const ctx=await browser.newContext({viewport:{width:1000,height:720},serviceWorkers:'block',acceptDownloads:false,ignoreHTTPSErrors:false});
+ await ctx.route('**/*',async route=>{
+  const u=new URL(route.request().url());
+  if(u.protocol==='data:'||u.protocol==='about:')return route.continue();
+  if(!local&&u.origin===origin&&['GET','HEAD'].includes(route.request().method())&&['http:','https:'].includes(u.protocol))return route.continue();
+  return route.abort();
+ });
+ const queue=[local?'/admission':cfg.url],seen=new Set();
+ const limit=local?1:Math.max(1,Math.min(5,Number(cfg.pages)||3));
+ while(queue.length&&seen.size<limit){
+  const url=queue.shift();if(seen.has(url))continue;seen.add(url);
+  const page=await ctx.newPage();page.setDefaultTimeout(4000);
+  try {
+   if(local)await page.setContent(fixture(cfg.variant==='fixed'));
+   else {const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:10000});if(!response||response.status()>=400||new URL(page.url()).origin!==origin)throw Error('Target unavailable or redirected');}
+   const entry={url,title:await page.title(),status:'Checked',steps:[],screenshot:image(await page.screenshot({timeout:4000,animations:'disabled'}))};
+   const audit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa','best-practice']).analyze();
+   for(const v of audit.violations){for(const n of v.nodes.slice(0,30)){
+    const selector=typeof n.target[0]==='string'?n.target[0]:JSON.stringify(n.target);
+    let evidence=null;try{const el=page.locator(selector).first();if(await el.isVisible())evidence=image(await el.screenshot({timeout:1500,animations:'disabled'}))}catch{}
+    result.issues.push({rule:v.id,title:v.help,severity:n.impact||v.impact||'moderate',page:url,selector,snippet:n.html,fix:suggestion(v.id,v.description),impact:n.failureSummary||v.description,helpUrl:v.helpUrl,evidence});
+   }}
+   for(const v of audit.incomplete)result.incomplete.push({page:url,rule:v.id,title:v.help,count:v.nodes.length});
+   const extra=await page.evaluate(()=>Array.from(document.querySelectorAll('fieldset, [role="button"]')).flatMap(el=>{
+    if(el.tagName==='FIELDSET'&&!el.querySelector(':scope > legend')&&!el.hasAttribute('aria-label')&&!el.hasAttribute('aria-labelledby'))return [{rule:'fieldset-legend',snippet:el.outerHTML.slice(0,800),selector:'fieldset',title:'Review form group naming'}];
+    if(el.getAttribute('role')==='button'&&el.tabIndex<0&&!el.closest('[inert]')&&el.getClientRects().length)return [{rule:'keyboard-reachability',snippet:el.outerHTML.slice(0,800),selector:'[role="button"]',title:'Custom button not in sequential focus order'}];return [];
+   }));
+   for(const x of extra)result.issues.push({...x,page:url,severity:'moderate',fix:suggestion(x.rule),impact:'Potential accessibility barrier; verify intended interaction manually.'});
+   const focusSeen=new Set();
+   for(let i=0;i<15;i++){
+    await page.keyboard.press('Tab');
+    const f=await page.evaluate(()=>{const e=document.activeElement;if(!e||e===document.body)return null;return {name:(e.getAttribute('aria-label')||e.innerText||e.getAttribute('placeholder')||e.tagName).slice(0,200),role:e.getAttribute('role')||e.tagName.toLowerCase(),selector:e.id?'#'+e.id:e.tagName.toLowerCase(),key:Array.from(document.querySelectorAll('*')).indexOf(e)}});
+    if(!f||focusSeen.has(f.key))break;focusSeen.add(f.key);
+    entry.steps.push({...f,image:image(await page.screenshot({timeout:4000,animations:'disabled'}))});
+   }
+   if(!local){const links=await page.locator('a[href]').evaluateAll(els=>els.map(e=>e.href));for(const href of links){try{const u=new URL(href);if(u.origin!==origin||u.search||/logout|delete|remove|signout/i.test(u.pathname))continue;u.hash='';if(!seen.has(u.href)&&!queue.includes(u.href)&&queue.length<20)queue.push(u.href)}catch{}}}
+   result.pages.push(entry);
+  }catch(e){result.errors.push({page:url,message:'Page could not be completely scanned'});}finally{await page.close();}
+ }
+ if(!result.pages.length)throw Error('No completed pages');
+ result.groups=groups(result.issues);
+ result.coverage='Automated axe rules and bounded focus trace; incomplete findings require manual review. Same-origin resources only. Findings capped at 30 nodes per rule per page.';
+ console.log(JSON.stringify(result));
+}finally{await browser.close();}

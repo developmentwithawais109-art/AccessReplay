@@ -1,0 +1,37 @@
+<?php
+namespace App\Http\Controllers;
+use App\Models\Scan;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
+class ScanController {
+ public function index(Request $request) {
+  $ids=$request->session()->get('scan_ids',[]);
+  return response()->json(Scan::whereIn('id',$ids)->where('status','complete')->latest()->limit(10)->get()->pluck('result'));
+ }
+ public function store(Request $request) {
+  $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'required_without:variant|accepted','pages'=>'nullable|integer|min:1|max:5']);
+  $variant=$data['variant']??null;
+  if (!$variant && !config('scanner.external')) return response()->json(['error'=>'External scans are disabled until an isolated outbound proxy is configured.'],422);
+  $target=$variant ? 'Local admission fixture: '.$variant : $data['url'];
+  $id=(string)Str::uuid();
+  $scan=Scan::create(['id'=>$id,'target'=>$target,'variant'=>$variant,'status'=>'running']);
+  $p=new Process(['node',base_path('scanner/scan.mjs')],base_path(),[
+   'SCAN_EXTERNAL'=>config('scanner.external')?'1':'0',
+   'SCAN_PROXY'=>(string)config('scanner.proxy')
+  ],json_encode(['id'=>$id,'url'=>$data['url']??null,'variant'=>$variant,'pages'=>$data['pages']??3]),90);
+  try {
+   $p->mustRun();
+   $result=json_decode($p->getOutput(),true,512,JSON_THROW_ON_ERROR);
+   if (!is_array($result['pages']??null)||!is_array($result['issues']??null)) throw new \RuntimeException('Invalid scanner response');
+   $scan->update(['status'=>'complete','result'=>$result]);
+   $ids=$request->session()->get('scan_ids',[]);
+   $request->session()->put('scan_ids',array_slice(array_merge([$id],$ids),0,30));
+   return response()->json($result);
+  } catch (\Throwable $e) {
+   $scan->update(['status'=>'failed']);
+   report($e);
+   return response()->json(['error'=>'Scan failed. Check browser installation, target availability and scanner configuration.'],502);
+  }
+ }
+}

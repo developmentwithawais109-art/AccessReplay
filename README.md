@@ -1,27 +1,17 @@
 # AccessReplay — Team Do Matter
-
-Phase 1: Laravel Blade frontend, preserving the original interactive design and recorded fixture data. No live scanner or database integration yet.
-
-## Run locally
-
-Requirements: PHP 8.2+, Composer, optional Node.js/npm.
-
+Laravel Blade dashboard with a Node/Playwright/axe-core scanner, rule-based remediation, database-backed session history and recorded demo fallback.
+## Setup
+PHP 8.2+, Composer, Node 20+, MySQL (or SQLite for local smoke testing).
 ```sh
 composer install
 cp .env.example .env
 php artisan key:generate
-php artisan serve
+npm install
+npx playwright install chromium
+npm run build
 ```
-
-Open http://localhost:8000. The existing design CSS works without npm. Optional Tailwind 4 build: `npm install && npm run build`. The original custom CSS is retained to preserve the design; Tailwind is configured for subsequent UI development. The frontend uses plain JavaScript and recorded demo data, not live scans.
-
-## Structure
-
-- `resources/views/layouts/app.blade.php`: layout
-- `resources/views/partials/sidebar.blade.php`: navigation
-- `resources/views/dashboard.blade.php`: dashboard view
-- `public/css/accessreplay.css`: existing design styles
-- `public/js/accessreplay.js`: UI and recorded fixture data
-- `routes/web.php`: frontend route
-
-The Laravel bootstrap is a minimal scaffold; dependencies and runtime must be tested locally. Phase 2 will add MySQL, Node.js/Playwright and axe-core scanner integration. No paid API required.
+Set DB_CONNECTION=mysql, DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD in .env, create the database, then run php artisan migrate and php artisan serve. Open localhost:8000. Run npm test for fixture regression tests.
+## Safety
+Live external scans are OFF by default. Local fixtures need no network. Do not enable external scanning in production unless Chromium runs in an isolated environment with an enforcing outbound proxy that resolves and blocks private, loopback, link-local, reserved and metadata IP ranges on every connection, disallows DNS rebinding and direct egress, and limits traffic. Set SCAN_EXTERNAL=true and SCAN_PROXY only after this infrastructure exists. Authorization checkbox is not proof of ownership; use authorized targets only. The scanner bounds pages and focus steps, blocks cross-origin resources and non-GET/HEAD requests, does not submit forms, and may miss issues if third-party resources are blocked. Do not expose publicly before auth, isolation, storage limits and abuse controls are reviewed.
+## Scope
+Actual axe rules and keyboard focus evidence; semantic supplemental checks; grouped likely common fixes; rule-based guidance (no generative AI claim); history, comparison, vision preview and browser print-to-PDF. Automated findings do not establish WCAG compliance. Live DOM patch verification, arbitrary user journey execution and production hosting remain pending. CI is configured, not a claim that tests already passed.
