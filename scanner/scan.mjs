@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { admissionJourney,previewFixes } from './preview.mjs';
 import { fixture } from './fixtures.mjs';
 import { suggestion,groups } from './fixes.mjs';
 let input='';for await(const chunk of process.stdin)input+=chunk;
@@ -48,6 +49,12 @@ try{
     entry.steps.push({...f,image:image(await page.screenshot({timeout:4000,animations:'disabled'}))});
    }
    if(!local){const links=await page.locator('a[href]').evaluateAll(els=>els.map(e=>e.href));for(const href of links){try{const u=new URL(href);if(u.origin!==origin||u.search||/logout|delete|remove|signout/i.test(u.pathname))continue;u.hash='';if(!seen.has(u.href)&&!queue.includes(u.href)&&queue.length<20)queue.push(u.href)}catch{}}}
+   if(local){
+    await page.setContent(fixture(cfg.variant==='fixed'));
+    entry.journey=await admissionJourney(page,image);
+    await page.setContent(fixture(cfg.variant==='fixed'));
+    if(cfg.variant==='broken')entry.preview=await previewFixes(page,image);
+   }
    result.pages.push(entry);
   }catch(e){result.errors.push({page:url,message:'Page could not be completely scanned'});}finally{await page.close();}
  }
