@@ -4,7 +4,7 @@
   "scripts": {
     "build": "tailwindcss -i ./resources/css/tailwind.css -o ./public/css/tailwind.css --minify",
     "dev": "tailwindcss -i ./resources/css/tailwind.css -o ./public/css/tailwind.css --watch",
-    "test": "node scanner/test.mjs"
+    "test": "node scanner/network-test.mjs && node scanner/test.mjs"
   },
   "devDependencies": {
     "tailwindcss": "^4.1.0",
@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "playwright": "^1.51.1",
-    "@axe-core/playwright": "^4.10.2"
+    "@axe-core/playwright": "^4.10.2",
+    "ipaddr.js": "^2.2.0"
   }
 }

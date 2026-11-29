@@ -1,3 +1,4 @@
+import { createProxy } from './proxy.mjs';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 import { admissionJourney,previewFixes } from './preview.mjs';
@@ -6,14 +7,16 @@ import { suggestion,groups } from './fixes.mjs';
 let input='';for await(const chunk of process.stdin)input+=chunk;
 const cfg=JSON.parse(input);
 const local=['broken','fixed'].includes(cfg.variant);
-if(!local && (process.env.SCAN_EXTERNAL!=='1'||!process.env.SCAN_PROXY))throw Error('External scanner requires isolated egress proxy');
+if(!local && process.env.SCAN_EXTERNAL!=='1')throw Error('External scanner disabled');
 let origin=null;
 if(!local){const u=new URL(cfg.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port&&!['80','443'].includes(u.port))throw Error('Invalid target');origin=u.origin;}
-const browser=await chromium.launch({headless:true,...(!local?{proxy:{server:process.env.SCAN_PROXY},args:['--proxy-bypass-list=<-loopback>','--disable-quic']}: {})});
+const proxy=!local?await createProxy(origin):null;
+let browser;try{browser=await chromium.launch({headless:true,...(!local?{proxy:{server:proxy.url},args:['--proxy-bypass-list=<-loopback>','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}: {})});}catch(e){proxy?.close();throw e;}
 const image=b=>'data:image/png;base64,'+b.toString('base64');
 const result={id:cfg.id,target:local?'Local admissions fixture':cfg.url,variant:local?cfg.variant:null,time:new Date().toISOString(),source:'live',pages:[],issues:[],incomplete:[],errors:[]};
 try{
  const ctx=await browser.newContext({viewport:{width:1000,height:720},serviceWorkers:'block',acceptDownloads:false,ignoreHTTPSErrors:false});
+ await ctx.routeWebSocket('**/*',ws=>ws.close());
  await ctx.route('**/*',async route=>{
   const u=new URL(route.request().url());
   if(u.protocol==='data:'||u.protocol==='about:')return route.continue();
@@ -62,4 +65,4 @@ try{
  result.groups=groups(result.issues);
  result.coverage='Automated axe rules and bounded focus trace; incomplete findings require manual review. Same-origin resources only. Findings capped at 30 nodes per rule per page.';
  console.log(JSON.stringify(result));
-}finally{await browser.close();}
+}finally{try{await browser.close()}finally{proxy?.close()}}

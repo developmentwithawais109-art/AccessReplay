@@ -9,10 +9,18 @@ class ScanController {
   $ids=$request->session()->get('scan_ids',[]);
   return response()->json(Scan::whereIn('id',$ids)->where('status','complete')->latest()->limit(10)->get()->pluck('result'));
  }
+ public function ai(Request $request) {
+  $data=$request->validate(['scan_id'=>'required|uuid','issue'=>'required|integer|min:0|max:10000']);
+  abort_unless(in_array($data['scan_id'],$request->session()->get('scan_ids',[]),true),404);
+  $scan=Scan::where('status','complete')->findOrFail($data['scan_id']);
+  $issue=$scan->result['issues'][$data['issue']]??null;
+  abort_unless(is_array($issue),404);
+  return response()->json(app(\App\Services\FixAdvisor::class)->advise($issue));
+ }
  public function store(Request $request) {
   $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'required_without:variant|accepted','pages'=>'nullable|integer|min:1|max:5']);
   $variant=$data['variant']??null;
-  if (!$variant && !config('scanner.external')) return response()->json(['error'=>'External scans are disabled until an isolated outbound proxy is configured.'],422);
+  if (!$variant && !config('scanner.external')) return response()->json(['error'=>'External scans are disabled. Enable SCAN_EXTERNAL only in a trusted local environment or isolated deployment.'],422);
   $target=$variant ? 'Local admission fixture: '.$variant : $data['url'];
   $id=(string)Str::uuid();
   $scan=Scan::create(['id'=>$id,'target'=>$target,'variant'=>$variant,'status'=>'running']);
