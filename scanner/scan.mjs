@@ -28,15 +28,17 @@ try{
  while(queue.length&&seen.size<limit){
   const url=queue.shift();if(seen.has(url))continue;seen.add(url);
   const page=await ctx.newPage();page.setDefaultTimeout(4000);
+  const issueStart=result.issues.length, incompleteStart=result.incomplete.length;
   try {
    if(local)await page.setContent(fixture(cfg.variant==='fixed'));
    else {const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:10000});if(!response||response.status()>=400||new URL(page.url()).origin!==origin)throw Error('Target unavailable or redirected');}
    const entry={url,title:await page.title(),status:'Checked',steps:[],screenshot:image(await page.screenshot({timeout:4000,animations:'disabled'}))};
    const audit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa','best-practice']).analyze();
-   for(const v of audit.violations){for(const n of v.nodes.slice(0,30)){
+   for(const v of audit.violations){for(const n of v.nodes.slice(0,15)){
+    if(result.issues.length>=100)break;
     const selector=typeof n.target[0]==='string'?n.target[0]:JSON.stringify(n.target);
-    let evidence=null;try{const el=page.locator(selector).first();if(await el.isVisible())evidence=image(await el.screenshot({timeout:1500,animations:'disabled'}))}catch{}
-    result.issues.push({rule:v.id,title:v.help,severity:n.impact||v.impact||'moderate',page:url,selector,snippet:n.html,fix:suggestion(v.id,v.description),impact:n.failureSummary||v.description,helpUrl:v.helpUrl,evidence});
+    let evidence=null;try{const el=page.locator(selector).first();if(result.issues.length<15&&await el.isVisible())evidence=image(await el.screenshot({timeout:1500,animations:'disabled'}))}catch{}
+    result.issues.push({rule:v.id,title:v.help,severity:n.impact||v.impact||'moderate',page:url,selector,snippet:n.html.slice(0,2000),fix:suggestion(v.id,v.description),impact:(n.failureSummary||v.description).slice(0,2000),helpUrl:v.helpUrl,evidence});
    }}
    for(const v of audit.incomplete)result.incomplete.push({page:url,rule:v.id,title:v.help,count:v.nodes.length});
    const extra=await page.evaluate(()=>Array.from(document.querySelectorAll('fieldset, [role="button"]')).flatMap(el=>{
@@ -52,6 +54,9 @@ try{
     entry.steps.push({...f,image:image(await page.screenshot({timeout:4000,animations:'disabled'}))});
    }
    if(!local){const links=await page.locator('a[href]').evaluateAll(els=>els.map(e=>e.href));for(const href of links){try{const u=new URL(href);if(u.origin!==origin||u.search||/logout|delete|remove|signout/i.test(u.pathname))continue;u.hash='';if(!seen.has(u.href)&&!queue.includes(u.href)&&queue.length<20)queue.push(u.href)}catch{}}}
+   if(!local) {
+    entry.journey={name:'Observed keyboard navigation',passed:null,steps:entry.steps.map(s=>({name:s.name,status:'observed',image:s.image})),note:'Observed Tab focus order only; no form submission or task-completion verdict.'};
+   }
    if(local){
     await page.setContent(fixture(cfg.variant==='fixed'));
     entry.journey=await admissionJourney(page,image);
@@ -59,10 +64,10 @@ try{
     if(cfg.variant==='broken')entry.preview=await previewFixes(page,image);
    }
    result.pages.push(entry);
-  }catch(e){result.errors.push({page:url,message:'Page could not be completely scanned'});}finally{await page.close();}
+  }catch(e){result.issues.splice(issueStart);result.incomplete.splice(incompleteStart);result.errors.push({page:url,message:'Page could not be completely scanned'});console.error('Page scan failed:',e?.name||'Error');}finally{await page.close();}
  }
  if(!result.pages.length)throw Error('No completed pages');
  result.groups=groups(result.issues);
- result.coverage='Automated axe rules and bounded focus trace; incomplete findings require manual review. Same-origin resources only. Findings capped at 30 nodes per rule per page.';
+ result.coverage='Automated axe rules and bounded focus trace; incomplete findings require manual review. Same-origin resources only. Findings capped at 15 nodes per rule per page and 100 total; element evidence limited to the first 15 findings.';
  console.log(JSON.stringify(result));
 }finally{try{await browser.close()}finally{proxy?.close()}}
