@@ -11,7 +11,7 @@
 @endif
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a><div class="shell">@include('partials.sidebar')<div class="main"><header><span class="muted">Workspace / <strong id="crumb">Overview</strong></span><span class="pill" id="mode">Recorded demo</span></header><main id="main" tabindex="-1">@yield('content')</main></div></div><div id="status" class="sr" role="status" aria-live="polite"></div>
-<script src="/js/accessreplay.js" defer></script>
+<a class="skip" href="#main">Skip to content</a><div class="shell">@include('partials.sidebar')<div class="main"><header><span class="muted">Workspace / <strong id="crumb">Overview</strong></span><span class="pill" id="mode">No scan yet</span></header><main id="main" tabindex="-1">@yield('content')</main></div></div><div id="status" class="sr" role="status" aria-live="polite"></div>
+<script src="/js/accessreplay.js?v=live2" defer></script>
 </body>
 </html>
