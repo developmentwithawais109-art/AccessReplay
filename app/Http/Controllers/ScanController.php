@@ -21,13 +21,21 @@ class ScanController {
   $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'required_without:variant|accepted','pages'=>'nullable|integer|min:1|max:5']);
   $variant=$data['variant']??null;
   if (!$variant && !config('scanner.external')) return response()->json(['error'=>'External scans are disabled. Enable SCAN_EXTERNAL only in a trusted local environment or isolated deployment.'],422);
+  if (!$variant) {
+   $url=parse_url($data['url']);
+   $host=strtolower($url['host']??'');
+   $allowed=array_filter(array_map('trim',explode(',',(string)config('scanner.allowed_hosts'))));
+   if (!in_array($host,$allowed,true) || isset($url['user']) || isset($url['pass']) || isset($url['port']) && !in_array($url['port'],[80,443],true)) {
+    return response()->json(['error'=>'This domain is not approved for scanning on this deployment.'],422);
+   }
+  }
   $target=$variant ? 'Local admission fixture: '.$variant : $data['url'];
   $id=(string)Str::uuid();
   $scan=Scan::create(['id'=>$id,'target'=>$target,'variant'=>$variant,'status'=>'running']);
   $p=new Process(['node',base_path('scanner/scan.mjs')],base_path(),[
    'SCAN_EXTERNAL'=>config('scanner.external')?'1':'0',
    'SCAN_PROXY'=>(string)config('scanner.proxy')
-  ],json_encode(['id'=>$id,'url'=>$data['url']??null,'variant'=>$variant,'pages'=>$data['pages']??3]),90);
+  ],json_encode(['id'=>$id,'url'=>$data['url']??null,'variant'=>$variant,'pages'=>$variant?1:1]),90);
   try {
    $p->mustRun();
    $result=json_decode($p->getOutput(),true,512,JSON_THROW_ON_ERROR);
