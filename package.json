@@ -1,0 +1,12 @@
+{
+  "name": "accessreplay",
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -i ./resources/css/tailwind.css -o ./public/css/tailwind.css --minify",
+    "dev": "tailwindcss -i ./resources/css/tailwind.css -o ./public/css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^4.1.0",
+    "@tailwindcss/cli": "^4.1.0"
+  }
+}

@@ -1,0 +1,6 @@
+/vendor/
+/node_modules/
+/.env
+/public/css/tailwind.css
+/storage/logs/*.log
+/bootstrap/cache/*.php
