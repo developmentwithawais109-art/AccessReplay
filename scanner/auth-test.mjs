@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import AxeBuilder from '@axe-core/playwright';
 const base='http://127.0.0.1:8765';
 const app=spawn('php',['artisan','serve','--host=127.0.0.1','--port=8765'],{env:{...process.env,DB_CONNECTION:'sqlite',DB_DATABASE:process.cwd()+'/database/database.sqlite',SESSION_DRIVER:'file',SCAN_EXTERNAL:'false'},stdio:'inherit'});
 let browser;
@@ -17,15 +18,16 @@ try{
  };
  const stamp=Date.now();
  const email='qa-a-'+stamp+'@example.com';
- await page.goto(base+'/');assert.equal(page.url(),base+'/');assert.ok(await page.getByRole('link',{name:'Log in',exact:true}).isVisible());
+ await page.goto(base+'/');assert.equal(page.url(),base+'/');await page.locator('.brand-lockup').waitFor();assert.ok(await page.locator('.brand-lockup').evaluate(img=>img.complete&&img.naturalWidth>0));await page.evaluate(()=>document.fonts.ready);assert.match(await page.locator('body').evaluate(el=>getComputedStyle(el).fontFamily),/IBM Plex Sans/);assert.equal((await a.request.get(base+'/fonts/ibm-plex-sans-latin-400-normal.woff2')).status(),200);const homeAudit=await new AxeBuilder({page}).withRules(['color-contrast','image-alt','link-name','button-name']).analyze();assert.deepEqual(homeAudit.violations.map(v=>v.id),[]);assert.ok(await page.getByRole('link',{name:'Log in',exact:true}).isVisible());
  await page.goto(base+'/dashboard');assert.match(page.url(),/\/login$/);
  assert.equal((await a.request.get(base+'/api/scans',{headers:{Accept:'application/json'}})).status(),401);
  await register(page,email);
  const token=()=>page.locator('meta[name=csrf-token]').getAttribute('content');
  const resp=await a.request.post(base+'/api/scan',{headers:{Accept:'application/json','X-CSRF-TOKEN':await token()},data:{variant:'broken'},timeout:100000});
- assert.equal(resp.status(),200,await resp.text());const scan=await resp.json();assert.ok(scan.issues.length);
+ assert.equal(resp.status(),200,await resp.text());const scan=await resp.json();assert.ok(scan.issues.length);assert.equal(scan.inventory[0].status,'complete');
+ const adviceResp=await a.request.post(base+'/api/scan/ai',{headers:{Accept:'application/json','X-CSRF-TOKEN':await token()},data:{scan_id:scan.id,issue:0}});assert.equal(adviceResp.status(),200);const advice=await adviceResp.json();assert.ok(advice.text);
  const history=async(ctx)=>(await (await ctx.request.get(base+'/api/scans',{headers:{Accept:'application/json'}})).json());
- assert.ok((await history(a)).some(x=>x.id===scan.id));
+ assert.ok((await history(a)).some(x=>x.id===scan.id&&x.saved_advice['0']?.text===advice.text));
  await Promise.all([page.waitForURL(base+'/'),page.getByRole('button',{name:'Sign out'}).click()]);
  await page.getByRole('link',{name:'Log in',exact:true}).click();
  await page.locator('#email').fill(email);await page.locator('#password').fill('Qa-test-password-123');
@@ -54,5 +56,6 @@ try{
  assert.equal((await history(b)).length,0);
  const denied=await b.request.post(base+'/api/scan/ai',{headers:{Accept:'application/json','X-CSRF-TOKEN':await second.locator('meta[name=csrf-token]').getAttribute('content')},data:{scan_id:scan.id,issue:0}});
  assert.equal(denied.status(),404);
- console.log('Public landing, registration, login, logout, persisted scan history, correct vision capture selection, guest denial and cross-user isolation passed');
+ const db=spawnSync('php',['-r',"$db=new PDO('sqlite:database/database.sqlite'); foreach(['users','scans','scan_pages','scan_fix_suggestions'] as $table){if((int)$db->query('SELECT COUNT(*) FROM '.$table)->fetchColumn()<1)exit(1);}"],{encoding:'utf8'});assert.equal(db.status,0,db.stderr);
+ console.log('Brand assets, database table rows, saved AI guidance, public landing, registration, login, logout, persisted scan history, correct vision capture selection, guest denial and cross-user isolation passed');
 }finally{await browser?.close();app.kill();}

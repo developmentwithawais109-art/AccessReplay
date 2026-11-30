@@ -8,9 +8,24 @@ use Symfony\Component\Process\Process;
 class ScanController {
  private function inventory($scan,$result,$requested=null) {
   foreach(array_slice($result['discovered']??[],0,25) as $url){if(!is_string($url)||strlen($url)>2048)continue; if(DB::table('scan_pages')->where('scan_id',$scan->id)->count()>=100)break; DB::table('scan_pages')->insertOrIgnore(['scan_id'=>$scan->id,'url'=>$url,'url_hash'=>hash('sha256',$url),'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);}
-  foreach($result['pages']??[] as $page){$url=$page['url'];$key=$requested??$url;DB::table('scan_pages')->updateOrInsert(['scan_id'=>$scan->id,'url_hash'=>hash('sha256',$key)],['url'=>$key,'result_url'=>$url,'status'=>'complete','issue_count'=>count(array_filter($result['issues']??[],fn($i)=>$i['page']===$url)),'updated_at'=>now()]);}
+  foreach($result['pages']??[] as $page){
+   $url=$page['url'];$key=$requested??$url;
+   $values=['result_url'=>$url,'status'=>'complete','issue_count'=>count(array_filter($result['issues']??[],fn($i)=>$i['page']===$url)),'updated_at'=>now()];
+   DB::table('scan_pages')->insertOrIgnore(['scan_id'=>$scan->id,'url'=>$key,'url_hash'=>hash('sha256',$key),'created_at'=>now()]+$values);
+   DB::table('scan_pages')->where('scan_id',$scan->id)->whereIn('url_hash',[hash('sha256',$key),hash('sha256',$url)])->update($values);
+  }
  }
- private function responseResult($scan){$r=$scan->result;$r['inventory']=DB::table('scan_pages')->where('scan_id',$scan->id)->orderBy('id')->get()->toArray();return $r;}
+ private function issueKey(array $issue): string {
+  return hash('sha256',json_encode(array_intersect_key($issue,array_flip(['page','rule','selector','snippet'])),JSON_INVALID_UTF8_SUBSTITUTE));
+ }
+ private function responseResult($scan){
+  $r=$scan->result;
+  $r['inventory']=DB::table('scan_pages')->where('scan_id',$scan->id)->orderBy('id')->get()->toArray();
+  $stored=DB::table('scan_fix_suggestions')->where('scan_id',$scan->id)->get()->keyBy('issue_key');
+  $r['saved_advice']=(object)[];
+  foreach($r['issues']??[] as $n=>$issue){$row=$stored->get($this->issueKey($issue));if($row)$r['saved_advice']->{$n}=json_decode($row->response,true);}
+  return $r;
+ }
  public function index(Request $request) {
   return response()->json(Scan::where('user_id',$request->user()->id)->where('status','complete')->latest()->limit(30)->get()->map(fn($scan)=>$this->responseResult($scan)));
  }
@@ -19,7 +34,12 @@ class ScanController {
   $scan=Scan::where('user_id',$request->user()->id)->where('status','complete')->findOrFail($data['scan_id']);
   $issue=$scan->result['issues'][$data['issue']]??null;
   abort_unless(is_array($issue),404);
-  return response()->json(app(\App\Services\FixAdvisor::class)->advise($issue));
+  $key=$this->issueKey($issue);
+  $row=DB::table('scan_fix_suggestions')->where('scan_id',$scan->id)->where('issue_key',$key)->first();
+  if($row){$saved=json_decode($row->response,true);if(($saved['source']??'rules')!=='rules'||!config('scanner.ai'))return response()->json($saved);}
+  $advice=app(\App\Services\FixAdvisor::class)->advise($issue);
+  DB::table('scan_fix_suggestions')->upsert([['scan_id'=>$scan->id,'issue_key'=>$key,'response'=>json_encode($advice,JSON_INVALID_UTF8_SUBSTITUTE),'created_at'=>now(),'updated_at'=>now()]],['scan_id','issue_key'],['response','updated_at']);
+  return response()->json($advice);
  }
  public function store(Request $request) {
   $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'nullable|boolean','pages'=>'nullable|integer|min:1|max:5','parent_scan_id'=>'nullable|uuid']);
@@ -63,6 +83,7 @@ class ScanController {
       $field=$key==='pages'?'url':'page';
       $previous[$key]=array_values(array_merge(array_filter($previous[$key]??[],fn($item)=>!in_array($item[$field],$urls,true)),$result[$key]??[]));
      }
+     $previous['discovered']=array_values(array_unique(array_merge($previous['discovered']??[],$result['discovered']??[])));
      $previous['groups']=collect($previous['issues'])->groupBy(fn($i)=>$i['rule'].'|'.$i['selector'])->map(fn($items)=>['rule'=>$items[0]['rule'],'selector'=>$items[0]['selector'],'count'=>$items->count(),'pages'=>$items->pluck('page')->unique()->values()->all()])->values()->all();
      $result=$previous;
     }
