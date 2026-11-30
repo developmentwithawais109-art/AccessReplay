@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
-import {publicAddress,resolvePublic,approvedTarget} from './network.mjs';
+import {publicAddress,publicHostname,resolvePublic,approvedTarget,approvedRedirect} from './network.mjs';
 for(const ip of ['127.0.0.1','10.0.0.1','172.16.0.1','192.168.1.1','169.254.169.254','100.64.0.1','0.0.0.0','192.0.2.1','198.18.0.1','224.0.0.1','::1','::ffff:127.0.0.1'])assert.equal(publicAddress(ip),false,ip);
 assert.equal(publicAddress('8.8.8.8'),true);
 await assert.rejects(resolvePublic('localhost'));
 await assert.rejects(resolvePublic('127.0.0.1'));
 assert.equal(approvedTarget('https://example.com/',' EXAMPLE.COM ').hostname,'example.com');
-for(const url of ['https://example.com.evil.test/','https://other.example/','https://user@example.com/','https://example.com:8443/','file:///etc/passwd','http://127.0.0.1/'])assert.throws(()=>approvedTarget(url,'example.com'),url);
+for(const url of ['https://example.com.evil.test/','https://other.example.org/','https://user@example.com/','https://example.com:8443/','file:///etc/passwd','http://127.0.0.1/'])assert.throws(()=>approvedTarget(url,'example.com'),url);
 assert.throws(()=>approvedTarget('https://example.com/',''));
-console.log('Network address and exact host allowlist policy checks passed');
+for(const url of ['https://example.com/','https://example.org/','https://4techbase.com/'])assert.ok(approvedTarget(url,'',true));
+for(const url of ['http://127.1/','http://2130706433/','http://[::1]/','http://169.254.169.254/','http://10.1.2.3/','http://service.railway.internal/','http://localhost/','http://example.com:8000/','https://user:pass@example.com/','file:///etc/passwd','http://bad.local/','http://8.8.8.8/'])assert.throws(()=>approvedTarget(url,'',true),url);
+assert.equal(approvedRedirect('http://example.com/','https://www.example.com/','',true).href,'https://www.example.com/');
+for(const location of ['http://169.254.169.254/','https://other.example.org/','http://example.com/'])assert.throws(()=>approvedRedirect('https://example.com/',location,'',true),location);
+assert.equal(publicHostname('example.com'),true);
+console.log('Network address, public hostname, redirect and exact allowlist checks passed');
