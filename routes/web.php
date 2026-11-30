@@ -2,6 +2,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\ScanController;
 use App\Http\Controllers\AuthController;
+Route::view('/', 'home')->name('home');
 Route::middleware('guest')->group(function(){
  Route::get('/login',fn()=>view('auth',['register'=>false]))->name('login');
  Route::get('/register',fn()=>view('auth',['register'=>true]))->name('register');
@@ -9,7 +10,7 @@ Route::middleware('guest')->group(function(){
  Route::post('/register',[AuthController::class,'register'])->middleware('throttle:3,1')->name('register.store');
 });
 Route::middleware('auth')->group(function(){
- Route::view('/', 'dashboard')->name('dashboard');
+ Route::view('/dashboard', 'dashboard')->name('dashboard');
  Route::post('/logout',[AuthController::class,'logout'])->name('logout');
  Route::get('/api/scans',[ScanController::class,'index']);
  Route::post('/api/scan',[ScanController::class,'store'])->middleware('throttle:3,1');
