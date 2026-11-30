@@ -26,8 +26,8 @@ class ScanController {
    $url=parse_url($data['url']);
    $host=strtolower($url['host']??'');
    $allowed=array_filter(array_map(fn($host)=>strtolower(trim($host)),explode(',',(string)config('scanner.allowed_hosts'))));
-   if (!in_array($host,$allowed,true) || isset($url['user']) || isset($url['pass']) || isset($url['port']) && !in_array($url['port'],[80,443],true)) {
-    return response()->json(['error'=>'This domain is not approved for scanning on this deployment.'],422);
+   if ((!config('scanner.public_domains') && !in_array($host,$allowed,true)) || isset($url['user']) || isset($url['pass']) || isset($url['port']) && !in_array($url['port'],[80,443],true)) {
+    return response()->json(['error'=>'This URL is not eligible for scanning on this deployment.'],422);
    }
   }
   $target=$variant ? 'Local admission fixture: '.$variant : $data['url'];
@@ -36,7 +36,8 @@ class ScanController {
   $p=new Process(['node',base_path('scanner/scan.mjs')],base_path(),[
    'SCAN_EXTERNAL'=>config('scanner.external')?'1':'0',
    'SCAN_PROXY'=>(string)config('scanner.proxy'),
-   'SCAN_ALLOWED_HOSTS'=>(string)config('scanner.allowed_hosts')
+   'SCAN_ALLOWED_HOSTS'=>(string)config('scanner.allowed_hosts'),
+   'SCAN_PUBLIC_DOMAINS'=>config('scanner.public_domains')?'1':'0'
   ],json_encode(['id'=>$id,'url'=>$data['url']??null,'variant'=>$variant,'pages'=>1]),90);
   try {
    $p->mustRun();
