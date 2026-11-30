@@ -39,8 +39,17 @@ try{
  await page.waitForSelector('#vision-capture');assert.equal(await page.locator('#vision-capture').getAttribute('src'),scan.pages[0].screenshot);
  await page.locator('#scan-select').selectOption(fixed.id);
  assert.equal(await page.locator('#vision-capture').getAttribute('src'),fixed.pages[0].screenshot);
- await page.reload();await page.getByRole('button',{name:/Vision simulator/}).click();
+ await page.reload();await page.waitForSelector('#vision-capture');assert.match(page.url(),/view=vision/);
  await page.waitForSelector('#vision-capture');assert.equal(await page.locator('#vision-capture').getAttribute('src'),fixed.pages[0].screenshot);
+ await page.getByRole('button',{name:/Scanned pages/}).click();
+ assert.ok(await page.getByRole('button',{name:'Scanned',exact:true}).isDisabled());
+ await page.getByRole('button',{name:'View issues'}).click();
+ assert.match(page.url(),/view=issues/);
+ await page.reload();await page.waitForSelector('#severity');assert.match(page.url(),/view=issues/);
+ await page.getByRole('button',{name:/Journey testing/}).click();
+ await page.waitForSelector('.journey-progress');
+ const next=page.getByRole('button',{name:'Next',exact:true});
+ if(await next.isEnabled()){await next.click();assert.match(await page.locator('.journey-progress').textContent(),/Step 2/);await page.getByRole('button',{name:'Previous',exact:true}).click();}
  await register(second,'qa-b-'+stamp+'@example.com');
  assert.equal((await history(b)).length,0);
  const denied=await b.request.post(base+'/api/scan/ai',{headers:{Accept:'application/json','X-CSRF-TOKEN':await second.locator('meta[name=csrf-token]').getAttribute('content')},data:{scan_id:scan.id,issue:0}});
