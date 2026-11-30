@@ -18,7 +18,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - name: Real external website scan (QA and PR)
-        if: github.ref_name == 'qa/restricted-external' || github.head_ref == 'qa/restricted-external'
+        if: github.event_name == 'pull_request' || startsWith(github.ref_name, 'qa/')
         run: node scanner/external-test.mjs
       - run: |
           cp .env.example .env
@@ -27,3 +27,6 @@ jobs:
           DB_CONNECTION=sqlite DB_DATABASE="$PWD/database/database.sqlite" php artisan migrate --force
           php artisan route:list
           php artisan view:cache
+
+      - name: Account and private history integration tests
+        run: node scanner/auth-test.mjs

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ $register ? 'Create account' : 'Sign in' }} | AccessReplay</title><link rel="stylesheet" href="/css/accessreplay.css?v=auth1"></head>
+<body class="auth-page"><main class="auth-main"><div class="brand"><span class="logo" aria-hidden="true">A↗</span>AccessReplay</div><div class="auth-card panel"><p class="eyebrow">Your accessibility workspace</p><h1>{{ $register ? 'Create your account' : 'Welcome back' }}</h1><p class="muted">Save your website scans and review accessibility findings privately.</p>
+@if($errors->any())<div class="notice error" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+<form method="post" action="{{ $register ? route('register.store') : route('login.store') }}">@csrf
+@if($register)<div class="field"><label for="name">Full name</label><input id="name" name="name" autocomplete="name" required maxlength="100" value="{{ old('name') }}"></div>@endif
+<div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254" value="{{ old('email') }}"></div>
+<div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="{{ $register ? 'new-password' : 'current-password' }}" required maxlength="72" @if($register) minlength="8" aria-describedby="password-hint" @endif>@if($register)<small id="password-hint" class="muted">At least 8 characters.</small>@endif</div>
+@if($register)<div class="field"><label for="password_confirmation">Confirm password</label><input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" required minlength="8" maxlength="72"></div>@endif
+<button class="primary" type="submit">{{ $register ? 'Create account' : 'Sign in' }}</button></form>
+<p class="auth-switch">@if($register)Already registered? <a href="{{ route('login') }}">Sign in</a>@else New to AccessReplay? <a href="{{ route('register') }}">Create an account</a>@endif</p></div><p class="muted">Team Do Matter · Accessibility first</p></main></body></html>

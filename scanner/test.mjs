@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {chromium} from 'playwright';
 import axe from 'axe-core';
@@ -21,5 +22,13 @@ try {
  assert.equal(await page.evaluate(()=>document.activeElement.tagName),'BUTTON');
  await page.locator('button').click();
  assert.equal(await page.evaluate(()=>window.siteCodeRan),undefined);
+ await page.evaluate(()=>{document.body.replaceChildren();const root=document.createElement('div');root.id='ai-test';document.body.append(root);});
+ await page.evaluate(readFileSync('public/js/ai-format.js','utf8'));
+ await page.evaluate(()=>renderAIText(document.querySelector('#ai-test'),['**Issue Summary**','A **clear** paragraph.','','- Useful guidance','- More guidance','','```html','<img src=x onerror=alert(1)>','```','','<script>bad</script>'].join('\n')));
+ assert.equal(await page.locator('#ai-test h3').textContent(),'Issue Summary');
+ assert.equal(await page.locator('#ai-test p strong').textContent(),'clear');
+ assert.equal(await page.locator('#ai-test li').count(),2);
+ assert.equal(await page.locator('#ai-test pre code').textContent(),'<img src=x onerror=alert(1)>');
+ assert.equal(await page.locator('#ai-test img, #ai-test script').count(),0);
 } finally {await browser.close();}
 console.log('Fixture regression, grouping and restricted browser checks passed');
