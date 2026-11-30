@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 const base='http://127.0.0.1:8766';
-const app=spawn('php',['artisan','serve','--host=127.0.0.1','--port=8766'],{env:{...process.env,DB_CONNECTION:'sqlite',DB_DATABASE:process.cwd()+'/database/database.sqlite',SESSION_DRIVER:'file',SCAN_EXTERNAL:'true',SCAN_PUBLIC_DOMAINS:'true',ACCESSREPLAY_AI:'false'},stdio:'inherit'});
+const app=spawn('php',['artisan','serve','--host=127.0.0.1','--port=8766'],{env:{...process.env,DB_CONNECTION:'sqlite',DB_DATABASE:process.cwd()+'/database/database.sqlite',SESSION_DRIVER:'file',CACHE_STORE:'array',SCAN_EXTERNAL:'true',SCAN_PUBLIC_DOMAINS:'true',ACCESSREPLAY_AI:'false'},stdio:'inherit'});
 let browser;
 try{
  let ready=false;for(let i=0;i<50;i++){try{if((await fetch(base+'/up')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,200));}assert.ok(ready);
  browser=await chromium.launch({headless:true});const ctx=await browser.newContext();const page=await ctx.newPage();
  await page.goto(base+'/register');await page.locator('#name').fill('Site QA');await page.locator('#email').fill('site-'+Date.now()+'@example.com');await page.locator('#password').fill('Qa-test-password-123');await page.locator('#password_confirmation').fill('Qa-test-password-123');
- await Promise.all([page.waitForURL(base+'/dashboard'),page.locator('button[type=submit]').click()]);
+ await page.locator('button[type=submit]').click();await page.waitForLoadState('load');assert.equal(new URL(page.url()).pathname,'/dashboard',(await page.locator('body').innerText()).slice(0,500));
  const headers={Accept:'application/json','X-CSRF-TOKEN':await page.locator('meta[name=csrf-token]').getAttribute('content')};
  const request=async(data)=>{const r=await ctx.request.post(base+'/api/scan',{headers,data,timeout:100000});assert.equal(r.status(),200,(await r.text()).slice(0,400));return r.json();};
  const root='https://www.w3.org/WAI/demos/bad/';
