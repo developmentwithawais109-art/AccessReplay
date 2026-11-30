@@ -14,13 +14,12 @@ try {
  const page=await ctx.newPage();
  await ctx.route('https://example.com/',r=>r.fulfill({status:200,headers:restrictedHeaders(),body:'<html lang="en"><head><title>Restricted QA</title></head><body><main><img src="data:,test"><button onclick="window.siteCodeRan=true">Next</button><script>window.siteCodeRan=true</script></main></body></html>'}));
  await page.goto('https://example.com/');
- await page.locator('button').click();
  assert.equal(await page.evaluate(()=>window.siteCodeRan),undefined);
  const audit=await restrictedAudit(page,axe.source);
  assert.ok(audit.violations.some(v=>v.id==='image-alt'));
- await page.evaluate(()=>document.activeElement.blur());
  await page.keyboard.press('Tab');
  assert.equal(await page.evaluate(()=>document.activeElement.tagName),'BUTTON');
+ await page.locator('button').click();
  assert.equal(await page.evaluate(()=>window.siteCodeRan),undefined);
 } finally {await browser.close();}
 console.log('Fixture regression, grouping and restricted browser checks passed');
