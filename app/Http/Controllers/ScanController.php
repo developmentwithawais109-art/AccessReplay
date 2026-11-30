@@ -6,13 +6,11 @@ use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 class ScanController {
  public function index(Request $request) {
-  $ids=$request->session()->get('scan_ids',[]);
-  return response()->json(Scan::whereIn('id',$ids)->where('status','complete')->latest()->limit(10)->get()->pluck('result'));
+  return response()->json(Scan::where('user_id',$request->user()->id)->where('status','complete')->latest()->limit(30)->get()->pluck('result'));
  }
  public function ai(Request $request) {
   $data=$request->validate(['scan_id'=>'required|uuid','issue'=>'required|integer|min:0|max:10000']);
-  abort_unless(in_array($data['scan_id'],$request->session()->get('scan_ids',[]),true),404);
-  $scan=Scan::where('status','complete')->findOrFail($data['scan_id']);
+  $scan=Scan::where('user_id',$request->user()->id)->where('status','complete')->findOrFail($data['scan_id']);
   $issue=$scan->result['issues'][$data['issue']]??null;
   abort_unless(is_array($issue),404);
   return response()->json(app(\App\Services\FixAdvisor::class)->advise($issue));
@@ -32,7 +30,7 @@ class ScanController {
   }
   $target=$variant ? 'Local admission fixture: '.$variant : $data['url'];
   $id=(string)Str::uuid();
-  $scan=Scan::create(['id'=>$id,'target'=>$target,'variant'=>$variant,'status'=>'running']);
+  $scan=Scan::create(['id'=>$id,'user_id'=>$request->user()->id,'target'=>$target,'variant'=>$variant,'status'=>'running']);
   $p=new Process(['node',base_path('scanner/scan.mjs')],base_path(),[
    'SCAN_EXTERNAL'=>config('scanner.external')?'1':'0',
    'SCAN_PROXY'=>(string)config('scanner.proxy'),
@@ -44,8 +42,6 @@ class ScanController {
    $result=json_decode($p->getOutput(),true,512,JSON_THROW_ON_ERROR);
    if (!is_array($result['pages']??null)||!is_array($result['issues']??null)) throw new \RuntimeException('Invalid scanner response');
    $scan->update(['status'=>'complete','result'=>$result]);
-   $ids=$request->session()->get('scan_ids',[]);
-   $request->session()->put('scan_ids',array_slice(array_merge([$id],$ids),0,30));
    return response()->json($result);
   } catch (\Throwable $e) {
    $scan->update(['status'=>'failed']);
