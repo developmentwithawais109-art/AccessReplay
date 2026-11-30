@@ -27,3 +27,6 @@ jobs:
           DB_CONNECTION=sqlite DB_DATABASE="$PWD/database/database.sqlite" php artisan migrate --force
           php artisan route:list
           php artisan view:cache
+
+      - name: Account and private history integration tests
+        run: node scanner/auth-test.mjs
