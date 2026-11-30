@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import {publicAddress,resolvePublic} from './network.mjs';
+import {publicAddress,resolvePublic,approvedTarget} from './network.mjs';
 for(const ip of ['127.0.0.1','10.0.0.1','172.16.0.1','192.168.1.1','169.254.169.254','100.64.0.1','0.0.0.0','192.0.2.1','198.18.0.1','224.0.0.1','::1','::ffff:127.0.0.1'])assert.equal(publicAddress(ip),false,ip);
 assert.equal(publicAddress('8.8.8.8'),true);
 await assert.rejects(resolvePublic('localhost'));
 await assert.rejects(resolvePublic('127.0.0.1'));
-console.log('Network address policy checks passed');
+assert.equal(approvedTarget('https://example.com/',' EXAMPLE.COM ').hostname,'example.com');
+for(const url of ['https://example.com.evil.test/','https://other.example/','https://user@example.com/','https://example.com:8443/','file:///etc/passwd','http://127.0.0.1/'])assert.throws(()=>approvedTarget(url,'example.com'),url);
+assert.throws(()=>approvedTarget('https://example.com/',''));
+console.log('Network address and exact host allowlist policy checks passed');
