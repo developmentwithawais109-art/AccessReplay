@@ -1,4 +1,4 @@
-import { createProxy, fetchDocument } from './proxy.mjs';
+import { createProxy, fetchDocument, fetchAsset } from './proxy.mjs';
 import { approvedTarget } from './network.mjs';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
@@ -11,8 +11,9 @@ let input='';for await(const chunk of process.stdin)input+=chunk;
 const cfg=JSON.parse(input);
 const local=['broken','fixed'].includes(cfg.variant);
 if(!local && process.env.SCAN_EXTERNAL!=='1')throw Error('External scanner disabled');
-let origin=null;
-if(!local){const u=approvedTarget(cfg.url,process.env.SCAN_ALLOWED_HOSTS);origin=u.origin;}
+let origin=null, documentResource=null;
+const publicMode=process.env.SCAN_PUBLIC_DOMAINS==='1';
+if(!local){const u=approvedTarget(cfg.url,process.env.SCAN_ALLOWED_HOSTS,publicMode);documentResource=await fetchDocument(u.href,process.env.SCAN_ALLOWED_HOSTS,publicMode);origin=new URL(documentResource.url).origin;}
 const proxy=!local?await createProxy(origin):null;
 // Avoid passing application secrets to Chromium. This is defense in depth, not OS isolation.
 const browserEnv=Object.fromEntries(['PATH','HOME','LANG','LC_ALL','TMPDIR','PLAYWRIGHT_BROWSERS_PATH','XDG_RUNTIME_DIR','DISPLAY'].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
@@ -22,19 +23,21 @@ const result={id:cfg.id,target:local?'Local admissions fixture':cfg.url,variant:
 try{
  const ctx=await browser.newContext({viewport:{width:1000,height:720},serviceWorkers:'block',acceptDownloads:false,ignoreHTTPSErrors:false,javaScriptEnabled:true});
  await ctx.routeWebSocket('**/*',ws=>ws.close());
- let mainDocumentServed=false;
+ let mainDocumentServed=false, assetCount=0, assetBytes=0;
  await ctx.route('**/*',async route=>{
   const u=new URL(route.request().url());
   if(u.protocol==='data:'||u.protocol==='about:')return route.abort();
   if(!local&&route.request().resourceType()==='document'){
-   if(mainDocumentServed||u.href!==new URL(cfg.url).href||route.request().method()!=='GET'||!route.request().isNavigationRequest())return route.abort();
+   if(mainDocumentServed||u.href!==documentResource.url||route.request().method()!=='GET'||!route.request().isNavigationRequest())return route.abort();
    mainDocumentServed=true;
-   try{const doc=await fetchDocument(cfg.url);return await route.fulfill({status:200,body:doc.body,headers:restrictedHeaders(doc.contentType)});}catch{return route.abort();}
+   return route.fulfill({status:200,body:documentResource.body,headers:restrictedHeaders(documentResource.contentType)});
   }
-  if(!local&&u.origin===origin&&['GET','HEAD'].includes(route.request().method())&&['http:','https:'].includes(u.protocol)&&['stylesheet','image','font','media'].includes(route.request().resourceType()))return route.continue();
+  if(!local&&u.origin===origin&&route.request().method()==='GET'&&['stylesheet','image','font'].includes(route.request().resourceType())&&assetCount++<30&&assetBytes<6*1024*1024){
+   try{const asset=await fetchAsset(u.href,origin,route.request().resourceType(),512*1024);assetBytes+=asset.body.length;if(assetBytes>6*1024*1024)return route.abort();return await route.fulfill({status:200,body:asset.body,contentType:asset.contentType});}catch{return route.abort();}
+  }
   return route.abort();
  });
- const queue=[local?'/admission':cfg.url],seen=new Set();
+ const queue=[local?'/admission':documentResource.url],seen=new Set();
  const limit=1;
  while(queue.length&&seen.size<limit){
   const url=queue.shift();if(seen.has(url))continue;seen.add(url);
@@ -79,6 +82,6 @@ try{
  }
  if(!result.pages.length)throw Error('No completed pages');
  result.groups=groups(result.issues);
- result.coverage=(local?'':'Restricted external scan: website JavaScript disabled; dynamic content and interactions are not evaluated. ')+'Automated axe rules and bounded focus trace; incomplete findings require manual review. Same-origin resources only. Findings capped at 15 nodes per rule per page and 100 total; element evidence limited to the first 15 findings.';
+ result.coverage=(local?'':'Restricted external scan: website JavaScript disabled; dynamic content and interactions are not evaluated. ')+'Automated axe rules and bounded focus trace; incomplete findings require manual review. Bounded same-origin resources only; redirects restricted to the same hostname or its www alias. Findings capped at 15 nodes per rule per page and 100 total; element evidence limited to the first 15 findings.';
  console.log(JSON.stringify(result));
 }finally{try{await browser.close()}finally{proxy?.close()}}
