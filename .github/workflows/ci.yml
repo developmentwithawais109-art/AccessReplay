@@ -30,3 +30,7 @@ jobs:
 
       - name: Account and private history integration tests
         run: node scanner/auth-test.mjs
+
+      - name: Real multi-page public site workflow
+        if: github.event_name == 'pull_request' || startsWith(github.ref_name, 'qa/')
+        run: node scanner/site-test.mjs

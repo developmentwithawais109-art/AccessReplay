@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 import axe from 'axe-core';
 import { restrictedHeaders, restrictedAudit } from './restricted-audit.mjs';
-import { admissionJourney,previewFixes } from './preview.mjs';
+import { admissionJourney,previewFixes,previewExternal } from './preview.mjs';
 import { fixture } from './fixtures.mjs';
 import { suggestion,groups } from './fixes.mjs';
 let input='';for await(const chunk of process.stdin)input+=chunk;
@@ -19,7 +19,7 @@ const proxy=!local?await createProxy(origin):null;
 const browserEnv=Object.fromEntries(['PATH','HOME','LANG','LC_ALL','TMPDIR','PLAYWRIGHT_BROWSERS_PATH','XDG_RUNTIME_DIR','DISPLAY'].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
 let browser;try{browser=await chromium.launch({headless:true,env:browserEnv,...(!local?{proxy:{server:proxy.url},args:['--proxy-bypass-list=<-loopback>','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}: {})});}catch(e){proxy?.close();throw e;}
 const image=b=>'data:image/png;base64,'+b.toString('base64');
-const result={id:cfg.id,target:local?'Local admissions fixture':cfg.url,variant:local?cfg.variant:null,time:new Date().toISOString(),source:'live',pages:[],issues:[],incomplete:[],errors:[]};
+const result={id:cfg.id,target:local?'Local admissions fixture':cfg.url,variant:local?cfg.variant:null,time:new Date().toISOString(),source:'live',discovered:[],pages:[],issues:[],incomplete:[],errors:[]};
 try{
  const ctx=await browser.newContext({viewport:{width:1000,height:720},serviceWorkers:'block',acceptDownloads:false,ignoreHTTPSErrors:false,javaScriptEnabled:true});
  await ctx.routeWebSocket('**/*',ws=>ws.close());
@@ -67,16 +67,18 @@ try{
     if(!f||focusSeen.has(f.key))break;focusSeen.add(f.key);
     entry.steps.push({...f,image:image(await page.screenshot({timeout:4000,animations:'disabled'}))});
    }
-   if(!local){const links=await page.locator('a[href]').evaluateAll(els=>els.map(e=>e.href));for(const href of links){try{const u=new URL(href);if(u.origin!==origin||u.search||/logout|delete|remove|signout/i.test(u.pathname))continue;u.hash='';if(!seen.has(u.href)&&!queue.includes(u.href)&&queue.length<20)queue.push(u.href)}catch{}}}
+   if(!local){const links=await page.locator('a[href]').evaluateAll(els=>els.slice(0,2000).map(e=>e.href));const found=new Set([url]);for(const href of links){try{const u=approvedTarget(href,process.env.SCAN_ALLOWED_HOSTS,publicMode);if(u.origin!==origin||u.search||u.href.length>2048||/logout|log-out|delete|remove|signout|sign-out|unsubscribe|checkout|cart|oauth/i.test(u.pathname)||/\.(?:pdf|zip|png|jpe?g|svg|mp4|css|js|woff2?)$/i.test(u.pathname))continue;found.add(u.href);if(found.size>=25)break;}catch{}}result.discovered=[...found];}
    if(!local) {
     entry.journey={name:'Observed keyboard navigation',passed:null,steps:entry.steps.map(s=>({name:s.name,status:'observed',image:s.image})),note:'Observed Tab focus order only; no form submission or task-completion verdict.'};
    }
    if(local){
+    result.discovered=[url];
     await page.setContent(fixture(cfg.variant==='fixed'));
     entry.journey=await admissionJourney(page,image);
     await page.setContent(fixture(cfg.variant==='fixed'));
     if(cfg.variant==='broken')entry.preview=await previewFixes(page,image);
    }
+   if(!local){try{await page.evaluate(()=>{document.activeElement?.blur?.();window.scrollTo(0,0);});entry.preview=await previewExternal(page,()=>restrictedAudit(page,axe.source),image,result.issues.filter(i=>i.page===url));}catch{entry.preview={available:false,note:'Temporary retest could not be completed; original scan remains available.'};}}
    result.pages.push(entry);
   }catch(e){result.issues.splice(issueStart);result.incomplete.splice(incompleteStart);result.errors.push({page:url,message:'Page could not be completely scanned'});console.error('Page scan failed:',e?.name||'Error');}finally{await page.close();}
  }

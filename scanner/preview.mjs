@@ -27,3 +27,35 @@ export async function previewFixes(page,image){
  const count=a=>a.violations.reduce((n,v)=>n+v.nodes.length,0);
  return {before:count(before),after:count(after),beforeImage,afterImage:image(await page.screenshot()),remaining:after.violations.map(v=>v.id),note:'Temporary patch of the known local fixture only. Counts are axe findings, not supplemental checks. No source website modified.'};
 }
+
+/** Only deterministic, local DOM changes. Never execute model-generated code.
+ * These are reviewable proposals, not certified semantic fixes. */
+export async function previewExternal(page,audit,image,findings){
+ const before=await audit();
+ const count=a=>a.violations.reduce((n,v)=>n+v.nodes.length,0);
+ const candidates=findings.filter(i=>['color-contrast','document-title','html-has-lang'].includes(i.rule)).slice(0,12);
+ const beforeImage=image(await page.screenshot({timeout:4000,animations:'disabled'}));
+ const applied=await page.evaluate(items=>{
+  const changes=[];
+  for(const i of items){
+   let el;try{el=document.querySelector(i.selector)}catch{continue}
+   if(!el)continue;
+   if(i.rule==='color-contrast'){
+    // Explicitly show an illustrative black-on-white pair; axe must retest it.
+    el.style.setProperty('color','#111111','important');
+    el.style.setProperty('background-color','#ffffff','important');
+    changes.push({rule:i.rule,selector:i.selector,description:'Preview dark text on a white background'});
+   }else if(i.rule==='document-title'&&!document.title.trim()){
+    document.title='Review required — '+location.hostname;
+    changes.push({rule:i.rule,selector:i.selector,description:'Illustrative title; replace with a meaningful page title'});
+   }else if(i.rule==='html-has-lang'&&!document.documentElement.lang){
+    // Do not guess the page language.
+    continue;
+   }
+  }
+  return changes;
+ },candidates.map(i=>({rule:i.rule,selector:i.selector})));
+ if(!applied.length)return {available:false,note:'No supported deterministic patch for the detected issues. Semantic fixes require developer review.'};
+ const after=await audit();
+ return {available:true,before:count(before),after:count(after),beforeImage,afterImage:image(await page.screenshot({timeout:4000,animations:'disabled'})),applied,remaining:after.violations.map(v=>v.id),note:'Measured axe retest in an isolated temporary page rendering. Changes are illustrative proposals, not edits to the original website. Review semantics, design, remaining issues and manual checks.'};
+}
