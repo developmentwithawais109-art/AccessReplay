@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <title>AccessReplay | Accessibility workspace</title>
-<link rel="stylesheet" href="/css/accessreplay.css">
+<link rel="stylesheet" href="/css/accessreplay.css?v=live5">
 @if (file_exists(public_path('css/tailwind.css')))
 <link rel="stylesheet" href="/css/tailwind.css">
 @endif
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a><div class="shell">@include('partials.sidebar')<div class="main"><header><span class="muted">Workspace / <strong id="crumb">Overview</strong></span><span class="pill" id="mode">No scan yet</span></header><main id="main" tabindex="-1">@yield('content')</main></div></div><div id="status" class="sr" role="status" aria-live="polite"></div>
-<script src="/js/accessreplay.js?v=live4" defer></script>
+<script src="/js/ai-format.js?v=1" defer></script>
+<script src="/js/accessreplay.js?v=live5" defer></script>
 </body>
 </html>
