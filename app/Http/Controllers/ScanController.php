@@ -3,10 +3,16 @@ namespace App\Http\Controllers;
 use App\Models\Scan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 class ScanController {
+ private function inventory($scan,$result,$requested=null) {
+  foreach(array_slice($result['discovered']??[],0,25) as $url){if(!is_string($url)||strlen($url)>2048)continue; if(DB::table('scan_pages')->where('scan_id',$scan->id)->count()>=100)break; DB::table('scan_pages')->insertOrIgnore(['scan_id'=>$scan->id,'url'=>$url,'url_hash'=>hash('sha256',$url),'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);}
+  foreach($result['pages']??[] as $page){$url=$page['url'];$key=$requested??$url;DB::table('scan_pages')->updateOrInsert(['scan_id'=>$scan->id,'url_hash'=>hash('sha256',$key)],['url'=>$key,'result_url'=>$url,'status'=>'complete','issue_count'=>count(array_filter($result['issues']??[],fn($i)=>$i['page']===$url)),'updated_at'=>now()]);}
+ }
+ private function responseResult($scan){$r=$scan->result;$r['inventory']=DB::table('scan_pages')->where('scan_id',$scan->id)->orderBy('id')->get()->toArray();return $r;}
  public function index(Request $request) {
-  return response()->json(Scan::where('user_id',$request->user()->id)->where('status','complete')->latest()->limit(30)->get()->pluck('result'));
+  return response()->json(Scan::where('user_id',$request->user()->id)->where('status','complete')->latest()->limit(30)->get()->map(fn($scan)=>$this->responseResult($scan)));
  }
  public function ai(Request $request) {
   $data=$request->validate(['scan_id'=>'required|uuid','issue'=>'required|integer|min:0|max:10000']);
@@ -16,7 +22,7 @@ class ScanController {
   return response()->json(app(\App\Services\FixAdvisor::class)->advise($issue));
  }
  public function store(Request $request) {
-  $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'nullable|boolean','pages'=>'nullable|integer|min:1|max:5']);
+  $data=$request->validate(['variant'=>'nullable|in:broken,fixed','url'=>'nullable|required_without:variant|url:http,https|max:2048','authorized'=>'nullable|boolean','pages'=>'nullable|integer|min:1|max:5','parent_scan_id'=>'nullable|uuid']);
   $variant=$data['variant']??null;
   if (!$variant && !$request->boolean('authorized')) return response()->json(['error'=>'Confirm authorization before scanning an external website.'],422);
   if (!$variant && !config('scanner.external')) return response()->json(['error'=>'External scanning is disabled on this deployment. Ask the administrator to configure approved domains and an isolated scanner.'],422);
@@ -28,9 +34,15 @@ class ScanController {
     return response()->json(['error'=>'This URL is not eligible for scanning on this deployment.'],422);
    }
   }
+  $parent=null;
+  if(!empty($data['parent_scan_id'])){
+   abort_if($variant,422);$parent=Scan::where('user_id',$request->user()->id)->where('status','complete')->whereNull('variant')->findOrFail($data['parent_scan_id']);
+   $inventory=DB::table('scan_pages')->where('scan_id',$parent->id)->where('url_hash',hash('sha256',$data['url']))->first();
+   if(!$inventory||$inventory->status==='complete')return response()->json(['error'=>'Page is not available for scanning.'],422);
+  }
   $target=$variant ? 'Local admission fixture: '.$variant : $data['url'];
-  $id=(string)Str::uuid();
-  $scan=Scan::create(['id'=>$id,'user_id'=>$request->user()->id,'target'=>$target,'variant'=>$variant,'status'=>'running']);
+  $id=$parent?->id??(string)Str::uuid();
+  $scan=$parent??Scan::create(['id'=>$id,'user_id'=>$request->user()->id,'target'=>$target,'variant'=>$variant,'status'=>'running']);
   $p=new Process(['node',base_path('scanner/scan.mjs')],base_path(),[
    'SCAN_EXTERNAL'=>config('scanner.external')?'1':'0',
    'SCAN_PROXY'=>(string)config('scanner.proxy'),
@@ -41,10 +53,24 @@ class ScanController {
    $p->mustRun();
    $result=json_decode($p->getOutput(),true,512,JSON_THROW_ON_ERROR);
    if (!is_array($result['pages']??null)||!is_array($result['issues']??null)) throw new \RuntimeException('Invalid scanner response');
-   $scan->update(['status'=>'complete','result'=>$result]);
-   return response()->json($result);
+   DB::transaction(function() use ($scan,$parent,$result,$data){
+    $locked=Scan::whereKey($scan->id)->lockForUpdate()->firstOrFail();
+    $this->inventory($locked,$result,$parent?$data['url']:null);
+    if($parent){
+     $previous=$locked->result;
+     $urls=array_column($result['pages'],'url');
+     foreach(['pages','issues','incomplete'] as $key){
+      $field=$key==='pages'?'url':'page';
+      $previous[$key]=array_values(array_merge(array_filter($previous[$key]??[],fn($item)=>!in_array($item[$field],$urls,true)),$result[$key]??[]));
+     }
+     $previous['groups']=collect($previous['issues'])->groupBy(fn($i)=>$i['rule'].'|'.$i['selector'])->map(fn($items)=>['rule'=>$items[0]['rule'],'selector'=>$items[0]['selector'],'count'=>$items->count(),'pages'=>$items->pluck('page')->unique()->values()->all()])->values()->all();
+     $result=$previous;
+    }
+    $locked->update(['status'=>'complete','result'=>$result]);
+   });
+   return response()->json($this->responseResult($scan->fresh()));
   } catch (\Throwable $e) {
-   $scan->update(['status'=>'failed']);
+   if(!$parent)$scan->update(['status'=>'failed']);
    report($e);
    return response()->json(['error'=>'Scan failed. Check browser installation, target availability and scanner configuration.'],502);
   }
