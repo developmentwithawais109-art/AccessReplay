@@ -1,6 +1,9 @@
-import { createProxy } from './proxy.mjs';
+import { createProxy, fetchDocument } from './proxy.mjs';
+import { approvedTarget } from './network.mjs';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import axe from 'axe-core';
+import { restrictedHeaders, restrictedAudit } from './restricted-audit.mjs';
 import { admissionJourney,previewFixes } from './preview.mjs';
 import { fixture } from './fixtures.mjs';
 import { suggestion,groups } from './fixes.mjs';
@@ -9,22 +12,30 @@ const cfg=JSON.parse(input);
 const local=['broken','fixed'].includes(cfg.variant);
 if(!local && process.env.SCAN_EXTERNAL!=='1')throw Error('External scanner disabled');
 let origin=null;
-if(!local){const u=new URL(cfg.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port&&!['80','443'].includes(u.port))throw Error('Invalid target');origin=u.origin;}
+if(!local){const u=approvedTarget(cfg.url,process.env.SCAN_ALLOWED_HOSTS);origin=u.origin;}
 const proxy=!local?await createProxy(origin):null;
-let browser;try{browser=await chromium.launch({headless:true,...(!local?{proxy:{server:proxy.url},args:['--proxy-bypass-list=<-loopback>','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}: {})});}catch(e){proxy?.close();throw e;}
+// Avoid passing application secrets to Chromium. This is defense in depth, not OS isolation.
+const browserEnv=Object.fromEntries(['PATH','HOME','LANG','LC_ALL','TMPDIR','PLAYWRIGHT_BROWSERS_PATH','XDG_RUNTIME_DIR','DISPLAY'].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
+let browser;try{browser=await chromium.launch({headless:true,env:browserEnv,...(!local?{proxy:{server:proxy.url},args:['--proxy-bypass-list=<-loopback>','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}: {})});}catch(e){proxy?.close();throw e;}
 const image=b=>'data:image/png;base64,'+b.toString('base64');
 const result={id:cfg.id,target:local?'Local admissions fixture':cfg.url,variant:local?cfg.variant:null,time:new Date().toISOString(),source:'live',pages:[],issues:[],incomplete:[],errors:[]};
 try{
- const ctx=await browser.newContext({viewport:{width:1000,height:720},serviceWorkers:'block',acceptDownloads:false,ignoreHTTPSErrors:false});
+ const ctx=await browser.newContext({viewport:{width:1000,height:720},serviceWorkers:'block',acceptDownloads:false,ignoreHTTPSErrors:false,javaScriptEnabled:true});
  await ctx.routeWebSocket('**/*',ws=>ws.close());
+ let mainDocumentServed=false;
  await ctx.route('**/*',async route=>{
   const u=new URL(route.request().url());
-  if(u.protocol==='data:'||u.protocol==='about:')return route.continue();
-  if(!local&&u.origin===origin&&['GET','HEAD'].includes(route.request().method())&&['http:','https:'].includes(u.protocol))return route.continue();
+  if(u.protocol==='data:'||u.protocol==='about:')return route.abort();
+  if(!local&&route.request().resourceType()==='document'){
+   if(mainDocumentServed||u.href!==new URL(cfg.url).href||route.request().method()!=='GET'||!route.request().isNavigationRequest())return route.abort();
+   mainDocumentServed=true;
+   try{const doc=await fetchDocument(cfg.url);return await route.fulfill({status:200,body:doc.body,headers:restrictedHeaders(doc.contentType)});}catch{return route.abort();}
+  }
+  if(!local&&u.origin===origin&&['GET','HEAD'].includes(route.request().method())&&['http:','https:'].includes(u.protocol)&&['stylesheet','image','font','media'].includes(route.request().resourceType()))return route.continue();
   return route.abort();
  });
  const queue=[local?'/admission':cfg.url],seen=new Set();
- const limit=local?1:Math.max(1,Math.min(5,Number(cfg.pages)||3));
+ const limit=1;
  while(queue.length&&seen.size<limit){
   const url=queue.shift();if(seen.has(url))continue;seen.add(url);
   const page=await ctx.newPage();page.setDefaultTimeout(4000);
@@ -33,7 +44,7 @@ try{
    if(local)await page.setContent(fixture(cfg.variant==='fixed'));
    else {const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:10000});if(!response||response.status()>=400||new URL(page.url()).origin!==origin)throw Error('Target unavailable or redirected');}
    const entry={url,title:await page.title(),status:'Checked',steps:[],screenshot:image(await page.screenshot({timeout:4000,animations:'disabled'}))};
-   const audit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa','best-practice']).analyze();
+   const audit=local?await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa','best-practice']).analyze():await restrictedAudit(page,axe.source);
    for(const v of audit.violations){for(const n of v.nodes.slice(0,15)){
     if(result.issues.length>=100)break;
     const selector=typeof n.target[0]==='string'?n.target[0]:JSON.stringify(n.target);
@@ -68,6 +79,6 @@ try{
  }
  if(!result.pages.length)throw Error('No completed pages');
  result.groups=groups(result.issues);
- result.coverage='Automated axe rules and bounded focus trace; incomplete findings require manual review. Same-origin resources only. Findings capped at 15 nodes per rule per page and 100 total; element evidence limited to the first 15 findings.';
+ result.coverage=(local?'':'Restricted external scan: website JavaScript disabled; dynamic content and interactions are not evaluated. ')+'Automated axe rules and bounded focus trace; incomplete findings require manual review. Same-origin resources only. Findings capped at 15 nodes per rule per page and 100 total; element evidence limited to the first 15 findings.';
  console.log(JSON.stringify(result));
 }finally{try{await browser.close()}finally{proxy?.close()}}

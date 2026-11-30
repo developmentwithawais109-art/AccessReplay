@@ -17,8 +17,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm test
-      - name: Real external website scan (QA branch)
-        if: github.ref_name == 'qa/predeployment' || github.head_ref == 'qa/predeployment'
+      - name: Real external website scan (QA and PR)
+        if: github.ref_name == 'qa/restricted-external' || github.head_ref == 'qa/restricted-external'
         run: node scanner/external-test.mjs
       - run: |
           cp .env.example .env

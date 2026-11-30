@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import {resolvePublic} from './network.mjs';
 // Per-scan proxy, restricted to a single authorized origin's hostname and port.
@@ -32,4 +33,22 @@ export async function createProxy(origin){
  server.on('connection',s=>{sockets.add(s);s.setTimeout(25000,()=>s.destroy());s.on('close',()=>sockets.delete(s))});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  return {url:'http://127.0.0.1:'+server.address().port,close:()=>{for(const s of sockets)s.destroy();server.close()}};
+}
+
+// Read the initial HTML document via a DNS-checked, IP-pinned connection.
+// Never forward credentials, follow redirects, or accept unbounded responses.
+export async function fetchDocument(value){
+ const u=new URL(value), ip=await resolvePublic(u.hostname);
+ const transport=u.protocol==='https:'?https:http;
+ return new Promise((resolve,reject)=>{
+  const request=transport.request({hostname:ip,port:Number(u.port)||(u.protocol==='https:'?443:80),...(u.protocol==='https:'?{servername:u.hostname}:{}),path:u.pathname+u.search,method:'GET',headers:{host:u.host,'user-agent':'AccessReplay accessibility audit','accept':'text/html,application/xhtml+xml','accept-encoding':'identity'},signal:AbortSignal.timeout(12000)},response=>{
+   const type=response.headers['content-type']||'';
+   if(response.statusCode!==200||!/^text\/html(?:;|$)/i.test(type)||response.headers['content-encoding']&&!/^identity$/i.test(response.headers['content-encoding'])){response.destroy();reject(Error('Target must return a direct HTML page'));return;}
+   let size=0;const chunks=[];
+   response.on('data',chunk=>{size+=chunk.length;if(size>2*1024*1024){response.destroy(Error('HTML document exceeds size limit'));return;}chunks.push(chunk)});
+   response.on('error',reject);
+   response.on('end',()=>resolve({body:Buffer.concat(chunks),contentType:type}));
+  });
+  request.on('error',reject);request.end();
+ });
 }
