@@ -12,6 +12,6 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a><div class="shell">@include('partials.sidebar')<div class="main"><header><span class="muted">Workspace / <strong id="crumb">Overview</strong></span><span class="pill" id="mode">No scan yet</span></header><main id="main" tabindex="-1">@yield('content')</main></div></div><div id="status" class="sr" role="status" aria-live="polite"></div>
-<script src="/js/accessreplay.js?v=live3" defer></script>
+<script src="/js/accessreplay.js?v=live4" defer></script>
 </body>
 </html>
