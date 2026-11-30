@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 import axe from 'axe-core';
 import { restrictedHeaders, restrictedAudit } from './restricted-audit.mjs';
-import { admissionJourney,previewFixes } from './preview.mjs';
+import { admissionJourney,previewFixes,previewExternal } from './preview.mjs';
 import { fixture } from './fixtures.mjs';
 import { suggestion,groups } from './fixes.mjs';
 let input='';for await(const chunk of process.stdin)input+=chunk;
@@ -78,6 +78,7 @@ try{
     await page.setContent(fixture(cfg.variant==='fixed'));
     if(cfg.variant==='broken')entry.preview=await previewFixes(page,image);
    }
+   if(!local){try{await page.evaluate(()=>{document.activeElement?.blur?.();window.scrollTo(0,0);});entry.preview=await previewExternal(page,()=>restrictedAudit(page,axe.source),image,result.issues.filter(i=>i.page===url));}catch{entry.preview={available:false,note:'Temporary retest could not be completed; original scan remains available.'};}}
    result.pages.push(entry);
   }catch(e){result.issues.splice(issueStart);result.incomplete.splice(incompleteStart);result.errors.push({page:url,message:'Page could not be completely scanned'});console.error('Page scan failed:',e?.name||'Error');}finally{await page.close();}
  }
