@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ $register ? 'Create account' : 'Sign in' }} | AccessReplay</title><link rel="stylesheet" href="/css/accessreplay.css?v=auth1"></head>
-<body class="auth-page"><main class="auth-main"><div class="brand"><span class="logo" aria-hidden="true">A↗</span>AccessReplay</div><div class="auth-card panel"><p class="eyebrow">Your accessibility workspace</p><h1>{{ $register ? 'Create your account' : 'Welcome back' }}</h1><p class="muted">Save your website scans and review accessibility findings privately.</p>
+<body class="auth-page"><main class="auth-main"><a href="{{ route('home') }}" class="brand"><span class="logo" aria-hidden="true">A↗</span>AccessReplay</a><div class="auth-card panel"><p class="eyebrow">Your accessibility workspace</p><h1>{{ $register ? 'Create your account' : 'Welcome back' }}</h1><p class="muted">Save your website scans and review accessibility findings privately.</p>
 @if($errors->any())<div class="notice error" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 <form method="post" action="{{ $register ? route('register.store') : route('login.store') }}">@csrf
 @if($register)<div class="field"><label for="name">Full name</label><input id="name" name="name" autocomplete="name" required maxlength="100" value="{{ old('name') }}"></div>@endif
