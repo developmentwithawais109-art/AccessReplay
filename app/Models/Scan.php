@@ -4,6 +4,6 @@ use Illuminate\Database\Eloquent\Model;
 class Scan extends Model {
  public $incrementing=false;
  protected $keyType='string';
- protected $fillable=['id','target','variant','status','result'];
+ protected $fillable=['id','user_id','target','variant','status','result'];
  protected $casts=['result'=>'array'];
 }
